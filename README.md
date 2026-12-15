@@ -253,9 +253,8 @@ envs/gateway/bin/python scripts/mvp_ui_test.py --wav eval_media/ui_two_speakers.
 envs/gateway/bin/python -m pytest -q && node --test tests/js/*.mjs                     # 단위·통합 테스트 (가짜 워커)
 ```
 
-## 포함된 제3자 파일
+## 라이선스
 
-- `common/warmup_ko.npy`: FLEURS ko_kr(Conneau et al., 2022, arXiv:2205.12446)의 음성 1개를 잘라 배열로 저장한 것. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- `server/silero_vad.onnx`: [Silero VAD](https://github.com/snakers4/silero-vad), MIT License, Copyright (c) 2020-present Silero Team.
+코드는 [MIT License](LICENSE)다. 포함된 제3자 파일(Silero VAD, NeMo 설정, FLEURS 음성)은 각자의 라이선스를 따른다: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 모델 가중치, 평가 음성, 측정 원자료(`results/`), 녹음은 이 저장소에 없다.
