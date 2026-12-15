@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>회의 받아쓰기</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--line:#dfe3e8;--fg:#16191d;--sub:#667085;--acc:#0b6bcb;--ok:#12805c;--warn:#b54708;--bad:#c0362c;--partial:#8a94a6}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1216;--panel:#181c22;--line:#2a313a;--fg:#e8ebef;--sub:#98a2b3;--acc:#5aa9f5;--ok:#4cc38a;--warn:#f0a35e;--bad:#f0776d;--partial:#7d8796}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 -apple-system,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;padding:env(safe-area-inset-top) 12px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:14px;flex-wrap:wrap}
+h1{font-size:18px;margin:0}
+h2{font-size:14px;margin:0 0 8px;color:var(--sub);font-weight:600}
+a{color:var(--acc)}
+.notice{font-size:12px;color:var(--sub)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+select,button,input[type=text]{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px}
+input[type=text]{flex:1;min-width:0}
+button{cursor:pointer}
+button.primary{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+button.stop{background:var(--bad);color:#fff;border-color:var(--bad);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+label.chk{display:flex;gap:6px;align-items:center;font-size:14px;min-height:36px}
+.sub{color:var(--sub);font-size:13px}
+.err{color:var(--bad);font-size:13px}
+.warn{color:var(--warn);font-size:13px}
+.clock{font-variant-numeric:tabular-nums;font-size:18px;font-weight:600}
+.rec{color:var(--bad);font-size:13px;font-weight:600}
+.meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px}
+.meter i{display:block;height:100%;width:0;background:var(--ok)}
+#transcript,#detailUtts{display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto}
+.utt{display:grid;grid-template-columns:auto auto 1fr;gap:4px 8px;align-items:baseline}
+.utt .t{color:var(--sub);font-size:12px;font-variant-numeric:tabular-nums}
+.utt .who{font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer;border:0;background:none;padding:0;min-height:0;color:var(--fg)}
+.utt .who i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;background:var(--line)}
+.utt.partial .x{color:var(--partial);font-style:italic}
+.utt.note{grid-template-columns:1fr;color:var(--sub);font-size:13px;border-top:1px dashed var(--line);border-bottom:1px dashed var(--line);padding:2px 0}
+.summary h3{font-size:15px;margin:10px 0 4px}
+.summary ul{margin:0;padding-left:20px}
+.sess{display:block;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;color:inherit}
+.hidden{display:none!important}
+details summary{cursor:pointer;color:var(--sub);font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>회의 받아쓰기</h1>
+    <nav class="row"><a href="#/">새 회의</a><a href="#/sessions">지난 회의</a><a href="/bench">벤치</a></nav>
+  </header>
+  <div class="notice">이 페이지의 회의 기록은 사내 tailnet 구성원 모두가 볼 수 있습니다</div>
+
+  <section id="viewLive" class="panel">
+    <div class="row" style="justify-content:space-between">
+      <button id="go" class="primary">● 회의 시작</button>
+      <span class="clock" id="clock">00:00:00</span>
+      <span class="rec hidden" id="recFlag">● 녹음 중</span>
+    </div>
+    <div class="row">
+      <label class="chk" id="sysRow"><input type="checkbox" id="sysaudio"> 원격 참석자 소리도 받기 (화면 공유에서 '오디오 공유' 체크)</label>
+    </div>
+    <div class="row">
+      <label class="chk">파일로 테스트 <input type="file" id="wavFile" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.webm" aria-label="음성 파일"></label>
+      <span id="fileInfo" class="sub">WAV·MP3 등을 고르면 위에서 선택한 모델로 전사합니다 (브라우저에서 변환, 시각은 파일 기준)</span>
+    </div>
+    <div class="row"><span id="status" class="sub">대기 중</span><button id="resend" class="hidden">다시 보내기</button><span id="lat" class="sub"></span><span id="busy" class="warn hidden">혼잡: 텍스트가 늦게 나올 수 있습니다</span></div>
+    <div class="meter"><i id="level"></i></div>
+    <details style="margin-top:8px">
+      <summary>고급 설정</summary>
+      <div class="row"><label class="chk">모델 <select id="model"></select></label></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="fuse"> 두 모델 융합 (qwen_ko일 때만 정확도↑, cohere에는 효과 없음 · 텍스트 약 1초 늦어짐 · 전사가 LAN LLM 서버로 전송됨)</label></div>
+      <div class="row"><input type="text" id="terms" placeholder="용어 힌트 (쉼표로 구분: 노션, 슬랙, 견적서)"></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="save" checked> 녹음 저장 (14일 뒤 자동 삭제)</label></div>
+    </details>
+  </section>
+
+  <section id="viewTranscript" class="panel">
+    <h2>전사 <span class="sub">(화자 이름을 누르면 바꿀 수 있습니다)</span></h2>
+    <div id="transcript"></div>
+  </section>
+
+  <section id="viewSummary" class="panel hidden">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0">요약</h2><button id="resum">요약 다시 만들기</button></div>
+    <div class="sub">자동 생성, 전사 오류가 반영될 수 있음</div>
+    <div id="summary" class="summary"></div>
+    <div class="row" style="margin-top:8px" id="exportRow"></div>
+  </section>
+
+  <section id="viewList" class="panel hidden">
+    <h2>지난 회의</h2>
+    <div id="sessions"></div>
+  </section>
+
+  <section id="viewDetail" class="panel hidden">
+    <div class="row" style="justify-content:space-between"><h2 id="detailTitle" style="margin:0"></h2><a href="#/sessions">목록</a></div>
+    <div class="row" id="detailExport" style="margin:8px 0"></div>
+    <div class="summary" id="detailSummary"></div>
+    <div class="row"><button id="detailSum">요약 만들기</button><span class="sub" id="detailSumStatus"></span></div>
+    <h2 style="margin-top:12px">전사</h2>
+    <div id="detailUtts"></div>
+  </section>
+</main>
+<script type="module" src="/static/mvp/app.js?v=20261214e"></script>
+</body>
+</html>

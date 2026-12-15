@@ -1,0 +1,26 @@
+envs/
+models/
+results/
+logs/
+run/
+backups/
+data/
+third_party/
+__pycache__/
+*.pyc
+node_modules/
+.superpowers/
+.pytest_cache/
+eval_media/
+
+# git worktrees for isolated work
+.worktrees/
+
+# secrets, local state
+.env
+.env.*
+*.pem
+*.key
+data
+envs
+.omc/

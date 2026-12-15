@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>한국어 Realtime STT 비교</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--line:#dfe3e8;--fg:#16191d;--sub:#667085;--acc:#0b6bcb;--ok:#12805c;--warn:#b54708;--bad:#c0362c;--partial:#8a94a6;--sys:#7a3fb8}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1216;--panel:#181c22;--line:#2a313a;--fg:#e8ebef;--sub:#98a2b3;--acc:#5aa9f5;--ok:#4cc38a;--warn:#f0a35e;--bad:#f0776d;--partial:#7d8796;--sys:#b48ae6}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;padding:env(safe-area-inset-top) 12px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+h1{font-size:18px;margin:14px 0 0}
+h2{font-size:14px;margin:0 0 8px;color:var(--sub);font-weight:600}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+select,button,input[type=number]{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px}
+select{flex:1;min-width:0}
+select.small{flex:0 1 auto;min-height:36px;padding:5px 8px;font-size:14px}
+button{cursor:pointer}
+button.primary{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+button.stop{background:var(--bad);color:#fff;border-color:var(--bad);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+label.chk{display:flex;gap:6px;align-items:center;font-size:14px;min-height:36px}
+.sub{color:var(--sub);font-size:13px}
+.kind{font-size:13px;margin-top:6px}
+.badge{display:inline-block;font-size:12px;border-radius:999px;padding:1px 8px;border:1px solid var(--line);margin-right:4px}
+.badge.native{color:var(--ok);border-color:var(--ok)}
+.badge.pseudo{color:var(--warn);border-color:var(--warn)}
+.badge.down{color:var(--bad);border-color:var(--bad)}
+.meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px}
+.meter i{display:block;height:100%;width:0;background:var(--ok)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+@media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:640px){
+#cmpTable thead{display:none}
+#cmpTable tr{display:grid;grid-template-columns:repeat(4,1fr);gap:2px 8px;padding:10px 0;border-bottom:1px solid var(--line)}
+#cmpTable td{border:0;padding:2px 0;min-width:0}
+#cmpTable td:nth-child(1),#cmpTable td:nth-child(2){grid-column:1/-1}
+#cmpTable td:nth-child(2){font-size:15px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}
+#cmpTable td:nth-child(n+3){font-variant-numeric:tabular-nums;font-size:13px}
+#cmpTable td:nth-child(n+3)::before{display:block;color:var(--sub);font-size:11px}
+#cmpTable td:nth-child(3)::before{content:"처리"}
+#cmpTable td:nth-child(4)::before{content:"RTF"}
+#cmpTable td:nth-child(5)::before{content:"첫 partial"}
+#cmpTable td:nth-child(6)::before{content:"종료→final"}
+}
+.stat{border:1px solid var(--line);border-radius:10px;padding:8px}
+.stat b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--sub)}
+#transcript{min-height:140px;max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.utt{border-left:3px solid var(--acc);padding:2px 0 2px 10px}
+.utt.sys{border-left-color:var(--sys)}
+.utt .t{white-space:pre-wrap;word-break:break-word}
+.utt .m{font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+.utt.partial{border-left-color:var(--partial)}
+.utt.partial .t .tent{color:var(--partial);font-style:italic}
+.utt.partial .t::after{content:" ▍";opacity:.6}
+.src{font-size:12px;color:var(--sub);margin-right:4px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:6px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--sub);font-weight:600}
+td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.err{color:var(--bad)}
+details summary{cursor:pointer;color:var(--sub);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <h1>한국어 Realtime STT 비교</h1>
+
+  <section class="panel">
+    <h2>모델</h2>
+    <div class="row">
+      <select id="model" aria-label="STT 모델"></select>
+      <button id="refresh" title="모델 상태 새로고침">새로고침</button>
+    </div>
+    <div class="kind" id="kind"></div>
+    <div class="row" style="margin-top:8px">
+      <label class="chk"><input type="checkbox" id="vad" checked> 발화 종료 자동 감지 (VAD)</label>
+      <label class="chk">종료 판정 무음 <input type="number" id="endms" value="700" min="200" max="3000" step="100" style="width:92px"> ms</label>
+    </div>
+      <div class="row" style="margin-top:8px">
+        <input id="terms" type="text" placeholder="용어 힌트 — 쉼표로 구분 (예: 가나다라, 크루거 국립공원). Qwen·Whisper와 LLM 교정에 전달" style="flex:1;min-width:240px;font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px">
+      </div>
+    <details style="margin-top:4px">
+      <summary>캡처 설정 (Granola 데스크톱 앱과 같은 기본값: 에코 제거·잡음 억제 켬, 자동 게인 끔, 리샘플링은 브라우저)</summary>
+      <div class="row" style="margin-top:8px">
+        <label class="chk">마이크 처리
+          <select id="micproc" class="small">
+            <option value="default">기본 (AEC+NS+AGC 모두 켬)</option>
+            <option value="noagc">AGC 끔 (Granola식, 입력이 작아질 수 있음)</option>
+            <option value="noaec">에코 제거 끔</option>
+            <option value="none">처리 없음 (AEC·NS·AGC 모두 끔)</option>
+          </select></label>
+        <label class="chk">16 kHz 변환
+          <select id="resamp" class="small">
+            <option value="auto">자동 (Safari는 JS, 그 외 브라우저)</option>
+            <option value="ctx">브라우저 AudioContext</option>
+            <option value="js">JS FIR 저역통과</option>
+          </select></label>
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="save" checked> 녹음을 서버에 저장 (results/recordings, 재현·디버깅용)</label>
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="fuse"> 두 모델 융합 — 같은 음성을 Qwen3-ASR-ko와 Cohere에 함께 보내고 final을 LLM이 합침 (실제 녹음 20문장 CER 8.75% → 6.00%, final 약 +1초, 전사 텍스트가 LAN LLM 서버로 전송됨)</label>
+      </div>
+      <div class="row">
+        <label class="chk"><input type="checkbox" id="sysaudio"> 시스템 오디오(상대방 소리)도 캡처 — 별도 세션, 데스크톱 Chrome/Edge에서 화면 공유 시 "오디오 공유" 체크</label>
+      </div>
+    </details>
+    <div class="row" style="margin-top:10px">
+      <button id="go" class="primary" style="flex:1">마이크 시작</button>
+      <span id="status" class="sub">대기 중</span>
+    </div>
+    <div class="meter"><i id="level"></i></div>
+    <div class="sub" id="rate" style="margin-top:6px"></div>
+  </section>
+
+  <section class="panel">
+    <h2>지연시간 (현재 세션)</h2>
+    <div class="stats">
+      <div class="stat"><b id="sLag">–</b><span>텍스트 지연 (최근 / 중앙값)</span></div>
+      <div class="stat"><b id="sFirst">–</b><span>발화 시작 → 첫 partial</span></div>
+      <div class="stat"><b id="sFinal">–</b><span>발화 종료 → final</span></div>
+      <div class="stat"><b id="sRtf">–</b><span>RTF (연산시간 ÷ 음성길이)</span></div>
+    </div>
+    <div class="sub" style="margin-top:8px">텍스트 지연 = 보낸 오디오 위치 − 그 텍스트가 반영한 오디오 위치. 모델 고유의 lookahead·재인식 주기는 이 값에 더해집니다.</div>
+  </section>
+
+  <section class="panel">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">인식 결과 <span class="sub">(진한 글씨 = final 또는 확정된 partial, 흐린 기울임 = 아직 바뀔 수 있는 부분)</span></h2>
+      <div class="row">
+        <button id="copy">복사</button>
+        <button id="json">JSON 저장</button>
+        <button id="clear">지우기</button>
+      </div>
+    </div>
+    <div id="transcript" style="margin-top:8px"></div>
+  </section>
+
+  <section class="panel">
+    <h2>같은 녹음 또는 음성 파일을 여러 모델에 보내기</h2>
+    <div class="sub" id="recinfo">아직 녹음이 없습니다. 위에서 마이크로 한 번 녹음하거나 아래에서 음성 파일을 불러오면 그 음성을 그대로 보냅니다.</div>
+    <div class="row" style="margin-top:8px">
+      <input type="file" id="wavFile" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.webm" aria-label="음성 파일">
+      <span class="sub" id="fileInfo">WAV·MP3 등 음성 파일을 고르면 브라우저에서 16 kHz 모노로 변환합니다 (최대 60분). [외부 전송] 모델을 고르면 파일 음성이 그 서버로 나갑니다.</span>
+    </div>
+    <div class="row" id="cmpModels" style="margin-top:8px"></div>
+    <div class="row" style="margin-top:8px">
+      <select id="cmpMode" aria-label="재전송 방식">
+        <option value="fast">스트리밍 재현 · 빠르게 전송</option>
+        <option value="rt">스트리밍 · 실시간 속도로 전송</option>
+        <option value="offline">오프라인 · 전체를 한 번에 인식</option>
+      </select>
+      <button id="cmpGo" class="primary" disabled>비교 실행</button>
+    </div>
+    <div class="scroll" style="margin-top:8px">
+      <table id="cmpTable"><thead><tr><th>모델</th><th>최종 텍스트</th><th>처리</th><th>RTF</th><th>첫 partial</th><th>종료→final</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>LLM 후처리 <span class="sub">(ASR 다음 층 — 전사 품질·지연 측정과는 무관, 텍스트가 LAN의 LLM 서버로 전송됨)</span></h2>
+    <div class="sub" id="llmInfo">LLM 서버 확인 중…</div>
+    <div class="row" style="margin-top:8px">
+      <select id="llmTask" aria-label="후처리 종류"></select>
+      <button id="llmGo" class="primary" disabled>전체 결과에 실행</button>
+    </div>
+    <div class="row"><label class="chk"><input type="checkbox" id="llmLive"> final마다 자동 교정 (원문 아래에 교정문과 LLM 지연 표시)</label></div>
+    <div id="llmOut" style="margin-top:8px;white-space:pre-wrap;word-break:break-word"></div>
+    <div class="sub" id="llmMeta"></div>
+  </section>
+  <div class="sub">이 페이지는 인증 없이 동작하므로 Tailscale 같은 사설 네트워크 안에서만 여세요.</div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const SR = 16000, FRAME = 1600;                       // 100 ms frames to the server
+const WSBASE = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws";
+const IS_SAFARI = /safari/i.test(navigator.userAgent) && !/chrome|chromium|crios|edg|android/i.test(navigator.userAgent);
+let MODELS = [], ctx = null, running = false;
+let rec = [], recN = 0, recSrc = "mic";               // the 16 kHz Int16 audio of the last recording or loaded file (for re-sending)
+const SRC = {};                                       // "mic" / "sys" -> live source state (own WebSocket, own timings)
+const LOG = {page: location.href, sessions: [], comparisons: []};
+
+function fmt(ms) { return ms == null ? "–" : (ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : Math.round(ms) + " ms"); }
+function median(a) { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
+function status(t, cls) { const e = $("#status"); e.textContent = t; e.className = cls || "sub"; }
+
+async function loadModels() {
+  try { MODELS = await (await fetch("api/models")).json(); } catch (e) { status("모델 목록을 불러오지 못했습니다", "err"); return; }
+  const cur = $("#model").value;
+  $("#model").innerHTML = MODELS.map(m => `<option value="${m.name}" ${m.up ? "" : "disabled"}>${m.title}${m.up ? "" : " (꺼짐)"}</option>`).join("");
+  if (MODELS.some(m => m.name === cur && m.up)) $("#model").value = cur;
+  $("#cmpModels").innerHTML = MODELS.map(m => `<label class="chk"><input type="checkbox" value="${m.name}" ${m.up ? "checked" : "disabled"}> ${m.title}</label>`).join("");
+  showKind();
+}
+function showKind() {
+  const m = MODELS.find(x => x.name === $("#model").value);
+  if (!m) { $("#kind").textContent = ""; return; }
+  if (!m.up) { $("#kind").innerHTML = `<span class="badge down">꺼짐</span>`; return; }
+  $("#kind").innerHTML = `<span class="badge ${m.native_streaming ? "native" : "pseudo"}">${m.native_streaming ? "네이티브 스트리밍" : "유사 스트리밍"}</span>` +
+    (m.supports_terms ? `<span class="badge">용어 힌트 지원</span>` : "") + `<span class="sub">${m.streaming_kind}</span>`;
+}
+
+// ---- audio capture
+// Microphone constraints follow Granola's shipped defaults: echo cancellation + noise suppression on (browser/WebRTC
+// DSP, no own code), automatic gain control OFF (it pumps up noise in pauses, which hurts STT), first channel only.
+function micConstraints(mode) {
+  const c = {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true};
+  if (mode === "noaec") c.echoCancellation = false;
+  if (mode === "none") c.echoCancellation = c.noiseSuppression = false;
+  if (mode === "noagc") c.autoGainControl = false;
+  return c;
+}
+// 16 kHz: preferably the browser resamples (AudioContext at 16 kHz, like Granola); the JS FIR resampler is the fallback
+// for Safari, where a MediaStream source into a context of a non-native rate is unreliable.
+function makeCtx(mode) {
+  const want = mode === "ctx" || (mode === "auto" && !IS_SAFARI);
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (want) { try { const c = new AC({sampleRate: SR}); if (c.sampleRate === SR) return c; c.close(); } catch (e) {} }
+  return new AC();
+}
+// Streaming resampler to 16 kHz: windowed-sinc (Blackman) low-pass at 7.2 kHz on the input rate, then fractional
+// decimation with linear interpolation. Replaces the old 3-sample box average (2026-12-11), whose weak anti-aliasing
+// folded the 8-24 kHz hiss of a 48 kHz iPhone mic into the speech band.
+class Resampler {
+  constructor(inRate) {
+    this.ratio = inRate / SR;
+    if (this.ratio === 1) return;
+    const fc = 7200 / inRate, N = 2 * Math.round(10 * this.ratio) + 1, M = (N - 1) / 2;   // 61 taps at 48 kHz
+    const h = new Float32Array(N); let sum = 0;
+    for (let n = 0; n < N; n++) {
+      const t = n - M, sinc = t === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * t) / (Math.PI * t);
+      const w = 0.42 - 0.5 * Math.cos(2 * Math.PI * n / (N - 1)) + 0.08 * Math.cos(4 * Math.PI * n / (N - 1));
+      h[n] = sinc * w; sum += h[n];
+    }
+    for (let n = 0; n < N; n++) h[n] /= sum;
+    this.h = h; this.hist = new Float32Array(N - 1); this.y = new Float32Array(0); this.pos = 0;
+  }
+  push(x) {
+    if (this.ratio === 1) return x;
+    const h = this.h, N = h.length, b = new Float32Array(this.hist.length + x.length);
+    b.set(this.hist); b.set(x, this.hist.length);
+    const f = new Float32Array(x.length);                // low-passed input, one value per new input sample
+    for (let i = 0; i < x.length; i++) { let s = 0; const e = i + N - 1; for (let k = 0; k < N; k++) s += h[k] * b[e - k]; f[i] = s; }
+    this.hist = b.subarray(b.length - (N - 1)).slice();
+    const y = new Float32Array(this.y.length + f.length); y.set(this.y); y.set(f, this.y.length);
+    const out = [], r = this.ratio;
+    while (this.pos + 1 < y.length) {
+      const a = Math.floor(this.pos), fr = this.pos - a;
+      out.push(y[a] * (1 - fr) + y[a + 1] * fr); this.pos += r;
+    }
+    const keep = Math.min(Math.floor(this.pos), y.length); this.y = y.subarray(keep).slice(); this.pos -= keep;
+    return Float32Array.from(out);
+  }
+}
+function toInt16(f) { const o = new Int16Array(f.length); for (let i = 0; i < f.length; i++) o[i] = Math.max(-32768, Math.min(32767, Math.round(f[i] * 32767))); return o; }
+
+function termsList() { return $("#terms").value.split(",").map(t => t.trim()).filter(Boolean).slice(0, 100); }
+function wsQuery(model, det, noFuse) {
+  const t = termsList();
+  return `${WSBASE}?model=${model}&vad=${$("#vad").checked ? 1 : 0}&end_silence_ms=${+$("#endms").value || 700}` +
+         (det ? "&det=1" : "") + (t.length ? "&terms=" + encodeURIComponent(t.join(",")) : "") + ($("#save").checked ? "&save=1" : "") +
+         (!noFuse && $("#fuse") && $("#fuse").checked ? "&fuse=" + (model === "qwen_ko" ? "cohere" : "qwen_ko") : "");
+}
+$("#fuse").checked = localStorage.getItem("stt_fuse") === "1"; $("#fuse").onchange = () => localStorage.setItem("stt_fuse", $("#fuse").checked ? "1" : "0");
+$("#terms").value = localStorage.getItem("stt_terms") || ""; $("#terms").oninput = () => localStorage.setItem("stt_terms", $("#terms").value);
+function newSession(model, mode, source, extra) {
+  const s = {model, mode, source, vad: $("#vad").checked, terms: termsList(), started: new Date().toISOString(), input_sample_rate: ctx ? ctx.sampleRate : null,
+             ...extra, utterances: [], events: []};
+  LOG.sessions.push(s); return s;
+}
+function addUttEl(partial, source) {
+  const d = document.createElement("div"); d.className = "utt" + (partial ? " partial" : "") + (source === "sys" ? " sys" : "");
+  d.innerHTML = `<div class="t"></div><div class="m"></div>`; $("#transcript").appendChild(d); $("#transcript").scrollTop = 1e9; return d;
+}
+function setPartialText(el, text, stable) {
+  const t = el.querySelector(".t"); t.textContent = "";
+  const n = Math.max(0, Math.min(stable ?? 0, text.length));
+  if (n) { const a = document.createElement("span"); a.textContent = text.slice(0, n); t.appendChild(a); }
+  const b = document.createElement("span"); b.className = "tent"; b.textContent = text.slice(n); t.appendChild(b);
+}
+function srcLabel(S) { return (S.name === "sys" ? "🔊 " : (SRC.sys ? "🎤 " : "")) + (S.sess.info ? S.sess.info.title : S.sess.model); }
+function onMsg(e, S) {
+  const now = performance.now(), s = S.sess;
+  if (e.type === "ready") {
+    s.info = {title: e.title, native_streaming: e.native_streaming, supports_terms: e.supports_terms, streaming_kind: e.streaming_kind, params: e.params};
+    if (e.terms && e.terms.length && !e.supports_terms) status(`${e.title}은(는) 용어 힌트를 지원하지 않습니다 (LLM 교정에만 반영)`, "err");
+    return;
+  }
+  // A model with a slow final (Voxtral ~1 s) can still be finishing utterance N when the VAD already reports the start
+  // of utterance N+1, so utterance timings are queued: partial/final always belong to the oldest unfinished utterance.
+  if (e.type === "speech_start") { S.uttQ.push({start: now, first: null}); return; }
+  if (e.type === "error") { status(e.message, "err"); s.events.push({t: now - S.t0, ...e}); return; }
+  if (e.type === "partial") {
+    if (!S.uttQ.length) S.uttQ.push({start: S.t0, first: null});
+    const uttT = S.uttQ[0];
+    if (!e.text.trim()) return;
+    if (uttT.first == null) { uttT.first = now - uttT.start; $("#sFirst").textContent = fmt(uttT.first); }
+    const lag = 1000 * S.sentSamples / SR - e.stream_ms; S.lags.push(lag);
+    $("#sLag").textContent = fmt(lag) + " / " + fmt(median(S.lags));
+    if (!S.curEl) S.curEl = addUttEl(true, S.name);
+    setPartialText(S.curEl, e.text, e.stable); $("#transcript").scrollTop = 1e9;
+    s.events.push({t: Math.round(now - S.t0), type: "partial", text: e.text, stable: e.stable ?? null, stream_ms: e.stream_ms, lag_ms: Math.round(lag)});
+  } else if (e.type === "final") {
+    const uttT = S.uttQ.shift() || null;
+    if (e.dropped || e.guard) status(`${e.dropped ? "버린 발화: " + e.dropped : "환각 방어: " + e.guard.join(", ")}` + (e.raw_text ? ` (원문: ${e.raw_text.slice(0, 60)})` : ""), "err");
+    const u = {text: e.text, raw_text: e.raw_text ?? null, fusion: e.fusion ?? null, dropped: e.dropped ?? null, guard: e.guard ?? null, voiced_ms: e.voiced_ms ?? null, voiced_db: e.voiced_db ?? null,
+               audio_ms: e.audio_ms, rtf: e.rtf, compute_ms: e.compute_ms, end_to_final_ms: e.end_to_final_ms ?? null, saved: e.saved || null,
+               first_partial_ms: uttT && uttT.first != null ? Math.round(uttT.first) : null, lag_median_ms: median(S.lags) == null ? null : Math.round(median(S.lags))};
+    s.utterances.push(u); s.events.push({t: Math.round(now - S.t0), type: "final", ...u});
+    if (e.text.trim()) {
+      const el = S.curEl || addUttEl(false, S.name); el.className = "utt" + (S.name === "sys" ? " sys" : "");
+      el.querySelector(".t").textContent = e.text;
+      el.querySelector(".m").textContent = `${srcLabel(S)} · 음성 ${(e.audio_ms / 1000).toFixed(1)} s · 첫 partial ${fmt(u.first_partial_ms)} · 종료→final ${fmt(u.end_to_final_ms)} · RTF ${e.rtf}` + (e.saved ? ` · 저장 ${e.saved.split("/").pop()}` : "") +
+        (e.fusion ? (e.fusion.applied ? ` · 융합(${e.fusion.model}, LLM ${e.fusion.llm_ms} ms)` : ` · 융합 미적용`) : "");
+      if ($("#llmLive").checked && LLM.ok) liveCleanup(el, e.text, u);
+    } else if (S.curEl) S.curEl.remove();
+    S.curEl = null;
+    $("#sFinal").textContent = fmt(e.end_to_final_ms); $("#sRtf").textContent = e.rtf;
+  }
+}
+
+// One source = one MediaStream -> worklet -> 16 kHz Int16 -> its own WebSocket + model session (mic and system audio
+// are never mixed; each gets its own streaming state, like Granola's per-source connections).
+function openSource(name, stream, model, extra) {
+  return new Promise((resolve, reject) => {
+    const S = {name, stream, sentSamples: 0, lags: [], uttQ: [], curEl: null, acc: new Int16Array(0), rs: new Resampler(ctx.sampleRate), silent: 0};
+    S.sess = newSession(model, name === "sys" ? "system" : "mic", name, extra); S.t0 = performance.now();
+    S.node = new AudioWorkletNode(ctx, "cap"); ctx.createMediaStreamSource(stream).connect(S.node);
+    S.ws = new WebSocket(wsQuery(model, false));
+    S.ws.binaryType = "arraybuffer";
+    S.ws.onopen = () => resolve(S);
+    S.ws.onmessage = ev => onMsg(JSON.parse(ev.data), S);
+    S.ws.onerror = () => { status(`${name === "sys" ? "시스템 오디오" : "마이크"} 연결 오류`, "err"); reject(new Error("ws")); };
+    S.ws.onclose = () => { if (running && SRC[name] === S) closeSource(name, true); };
+    stream.getAudioTracks().forEach(t => t.onended = () => { if (SRC[name] === S) closeSource(name, false); });
+    S.node.port.onmessage = ev => {
+      const x = ev.data; let s2 = 0; for (let i = 0; i < x.length; i++) s2 += x[i] * x[i];
+      const rms = Math.sqrt(s2 / x.length);
+      if (name === "mic") {
+        $("#level").style.width = Math.min(100, rms * 500) + "%";
+        // an all-zero input for 3 s usually means the browser could not feed a 16 kHz context from this device
+        S.silent = rms === 0 ? S.silent + x.length : 0;
+        if (S.silent === 3 * ctx.sampleRate) status("입력이 계속 무음입니다 — 캡처 설정에서 16 kHz 변환을 'JS FIR 저역통과'로 바꿔 보세요", "err");
+      }
+      const p = toInt16(S.rs.push(x)); if (!p.length) return;
+      const b = new Int16Array(S.acc.length + p.length); b.set(S.acc); b.set(p, S.acc.length); S.acc = b;
+      while (S.acc.length >= FRAME && running && S.ws.readyState === 1) {
+        const f = S.acc.slice(0, FRAME); S.acc = S.acc.slice(FRAME);
+        S.ws.send(f.buffer); S.sentSamples += FRAME;
+        if (name === "mic" && recN < SR * 300) { rec.push(f); recN += FRAME; }     // keep at most 5 minutes
+      }
+    };
+    SRC[name] = S;
+  });
+}
+function closeSource(name, fromClose) {
+  const S = SRC[name]; if (!S) return; delete SRC[name];
+  try { if (!fromClose && S.ws.readyState === 1) { S.ws.send(JSON.stringify({type: "end"})); const w = S.ws; setTimeout(() => { try { w.close(); } catch (e) {} }, 8000); } } catch (e) {}
+  try { S.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+  try { S.node.disconnect(); } catch (e) {}
+  if (running && !Object.keys(SRC).length) stop(true);
+}
+
+async function start() {
+  const model = $("#model").value; if (!model) return;
+  const proc = $("#micproc").value, rmode = $("#resamp").value;
+  ctx = makeCtx(rmode); await ctx.resume();
+  const code = `class Cap extends AudioWorkletProcessor{process(i){const c=i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor("cap",Cap)`;
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], {type: "application/javascript"})));
+  const path = ctx.sampleRate === SR ? "브라우저 AudioContext" : "JS FIR 저역통과";
+  const extra = {mic_processing: proc, resampling: path, constraints: micConstraints(proc)};
+  $("#rate").textContent = `입력 ${ctx.sampleRate} Hz → 16000 Hz (${path}) · 마이크 처리: ${$("#micproc").selectedOptions[0].textContent}`;
+  rec = []; recN = 0; recSrc = "mic"; running = true;
+  const mic = await navigator.mediaDevices.getUserMedia({audio: micConstraints(proc)});
+  const st = mic.getAudioTracks()[0].getSettings();
+  extra.applied = {echoCancellation: st.echoCancellation, noiseSuppression: st.noiseSuppression, autoGainControl: st.autoGainControl, sampleRate: st.sampleRate};
+  await openSource("mic", mic, model, extra);
+  status("듣는 중…");
+  if ($("#sysaudio").checked) {
+    if (!navigator.mediaDevices.getDisplayMedia) { status("이 브라우저는 시스템 오디오 캡처를 지원하지 않습니다 (마이크만)", "err"); return; }
+    try {
+      // browsers require a video track in the request; it is stopped right away, only the audio track is used
+      const ds = await navigator.mediaDevices.getDisplayMedia({video: true, audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+      ds.getVideoTracks().forEach(t => t.stop());
+      if (!ds.getAudioTracks().length) { ds.getTracks().forEach(t => t.stop()); status("공유에 오디오가 없습니다 — '오디오 공유'를 켜고 다시 시도 (마이크만 듣는 중)", "err"); return; }
+      await openSource("sys", ds, model, {mic_processing: "none", resampling: path});
+      status("듣는 중… (마이크 + 시스템 오디오)");
+    } catch (e) { status("시스템 오디오 캡처 실패: " + e.message + " (마이크만 듣는 중)", "err"); }
+  }
+}
+function stop(fromClose) {
+  running = false;
+  for (const n of Object.keys(SRC)) closeSource(n, fromClose);
+  try { ctx && ctx.close(); } catch (e) {}
+  ctx = null;
+  $("#go").textContent = "마이크 시작"; $("#go").className = "primary"; $("#level").style.width = "0"; status("대기 중");
+  recInfo();
+}
+function recInfo() {
+  $("#recinfo").textContent = !recN ? "아직 녹음이 없습니다." :
+    recSrc === "mic" ? `마지막 녹음 ${(recN / SR).toFixed(1)}초(마이크 채널)를 아래에서 선택한 모델들에 그대로 다시 보냅니다.` :
+    `불러온 파일 ${recSrc.slice(5)} (${(recN / SR).toFixed(1)}초)를 아래에서 선택한 모델들에 보냅니다.`;
+  $("#cmpGo").disabled = !recN || running;
+}
+$("#wavFile").onchange = async () => {
+  const f = $("#wavFile").files[0]; if (!f) return;
+  if (running) { $("#fileInfo").textContent = "마이크를 먼저 종료하세요."; return; }
+  $("#fileInfo").textContent = "변환 중…"; $("#cmpGo").disabled = true;
+  try {
+    const d = await window.WAV_IN.decodeFile(f, 3600);
+    rec = [d.pcm]; recN = d.pcm.length; recSrc = "file:" + f.name;
+    $("#fileInfo").textContent = `${f.name}: ${d.duration_s.toFixed(1)}초, 원본 ${d.input_rate} Hz ${d.channels}ch → 16 kHz 모노` +
+      (d.duration_s >= 3600 ? " (60분에서 잘림)" : "");
+  } catch (e) { rec = []; recN = 0; $("#fileInfo").textContent = "파일을 읽지 못했습니다: " + (e.message || e); $("#fileInfo").className = "err"; recInfo(); return; }
+  $("#fileInfo").className = "sub"; recInfo();
+};
+$("#go").onclick = async () => {
+  if (running || ctx) { stop(false); return; }
+  $("#go").textContent = "마이크 종료"; $("#go").className = "stop"; status("마이크 권한 요청 중…");
+  try { await start(); } catch (e) { status("시작 실패: " + e.message, "err"); stop(true); }
+};
+
+// ---- re-send the same recording to several models
+function recPcm() { const all = new Int16Array(recN); let k = 0; for (const f of rec) { all.set(f, k); k += f.length; } return all; }
+function runStream(model, pcm, paced) {
+  return new Promise(resolve => {
+    const r = {model, finals: [], first_partial_ms: null, end_to_final_ms: null, rtf: null, error: null, partials: 0};
+    const vad = $("#vad").checked;
+    const w = new WebSocket(wsQuery(model, !paced, true));     // comparisons: single model, no fusion
+    w.binaryType = "arraybuffer"; let t0 = 0, ended = false, pend = 0, compute = 0, audio = 0, timer = null;
+    const done = () => { clearTimeout(timer); r.wall_ms = Math.round(performance.now() - t0); r.rtf = audio ? +(compute / audio).toFixed(4) : null; try { w.close(); } catch (e) {} resolve(r); };
+    w.onerror = () => { r.error = "연결 오류"; done(); };
+    w.onmessage = async ev => {
+      const e = JSON.parse(ev.data);
+      if (e.type === "ready") {
+        t0 = performance.now();
+        for (let i = 0; i < pcm.length; i += FRAME) {
+          w.send(pcm.slice(i, i + FRAME).buffer);
+          if (paced) { const due = t0 + 1000 * (i + FRAME) / SR - performance.now(); if (due > 0) await new Promise(x => setTimeout(x, due)); }
+        }
+        ended = true; w.send(JSON.stringify({type: "end"}));
+        timer = setTimeout(() => { if (!r.finals.length) r.error = "응답 시간 초과"; done(); }, 180000);
+      } else if (e.type === "speech_start") pend++;
+      else if (e.type === "partial" && e.text.trim()) { r.partials++; if (r.first_partial_ms == null) r.first_partial_ms = Math.round(performance.now() - t0); }
+      else if (e.type === "final") {
+        if (e.text.trim()) r.finals.push(e.text);
+        compute += e.compute_ms; audio += e.audio_ms; if (e.end_to_final_ms != null) r.end_to_final_ms = e.end_to_final_ms; pend--;
+        if (ended && (!vad || pend <= 0)) done();
+      } else if (e.type === "idle") { if (ended) done(); }
+      else if (e.type === "error") { r.error = e.message; }
+    };
+  });
+}
+async function runOffline(model, pcm) {
+  const t0 = performance.now(), r = {model, finals: [], first_partial_ms: null, end_to_final_ms: null, error: null};
+  try { const j = await (await fetch(`api/transcribe?model=${model}&terms=${encodeURIComponent(termsList().join(","))}`, {method: "POST", body: pcm.buffer})).json(); r.finals = [j.text]; r.rtf = j.rtf; r.infer_ms = Math.round(j.infer_s * 1000); }
+  catch (e) { r.error = e.message; }
+  r.wall_ms = Math.round(performance.now() - t0); return r;
+}
+$("#cmpGo").onclick = async () => {
+  const names = [...document.querySelectorAll("#cmpModels input:checked")].map(x => x.value), mode = $("#cmpMode").value, pcm = recPcm();
+  const tb = $("#cmpTable tbody"); tb.innerHTML = ""; $("#cmpGo").disabled = true;
+  const cmp = {time: new Date().toISOString(), mode, source: recSrc, audio_s: +(pcm.length / SR).toFixed(2), vad: $("#vad").checked, results: []};
+  for (const n of names) {                                                   // one model at a time: timings stay comparable
+    const m = MODELS.find(x => x.name === n), tr = document.createElement("tr");
+    const offline = mode === "offline" && !m.cloud;                          // cloud test models only stream: offline falls back to fast streaming
+    tr.innerHTML = `<td>${m.title}<br><span class="badge ${m.native_streaming ? "native" : "pseudo"}">${m.native_streaming ? "네이티브" : "유사"}</span>${mode === "offline" && m.cloud ? '<span class="badge">스트리밍으로 대체</span>' : ""}</td><td class="sub">처리 중…</td><td></td><td></td><td></td><td></td>`; tb.appendChild(tr);
+    const r = offline ? await runOffline(n, pcm) : await runStream(n, pcm, mode === "rt");
+    if (mode === "offline" && m.cloud) r.mode = "fast";
+    cmp.results.push(r); const c = tr.children;
+    c[1].className = r.error ? "err" : ""; c[1].textContent = r.error ? r.error : r.finals.join(" ");
+    c[2].className = c[3].className = c[4].className = c[5].className = "num";
+    c[2].textContent = fmt(r.infer_ms ?? r.wall_ms); c[3].textContent = r.rtf ?? "–";
+    c[4].textContent = mode === "rt" ? fmt(r.first_partial_ms) : "–"; c[5].textContent = fmt(r.end_to_final_ms);
+  }
+  LOG.comparisons.push(cmp); $("#cmpGo").disabled = false;
+};
+
+// ---- LLM post-processing (after ASR)
+const LLM = {ok: false, model: null};
+LOG.llm = [];
+async function loadLlm() {
+  try { const j = await (await fetch("api/llm")).json(); LLM.ok = j.ok; LLM.model = j.model || null;
+    $("#llmTask").innerHTML = j.tasks.map(t => `<option value="${t.id}">${t.title}</option>`).join("");
+    $("#llmInfo").textContent = j.ok ? `LLM: ${j.model} @ ${j.url}` : `LLM 서버에 연결할 수 없습니다 (${j.url}): ${j.error}`;
+    $("#llmInfo").className = j.ok ? "sub" : "err"; $("#llmGo").disabled = !j.ok;
+  } catch (e) { $("#llmInfo").textContent = "LLM 상태를 불러오지 못했습니다"; $("#llmInfo").className = "err"; }
+}
+async function llmCall(task, text) {
+  const r = await fetch("api/llm", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({task, text, terms: termsList()})});
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
+}
+async function liveCleanup(el, text, u) {
+  const d = document.createElement("div"); d.className = "m"; d.textContent = "LLM 교정 중…"; el.appendChild(d);
+  try { const j = await llmCall("cleanup", text); d.textContent = `교정: ${j.text}  (LLM ${fmt(j.latency_ms)})`; u.llm_cleanup = j.text; u.llm_latency_ms = j.latency_ms; }
+  catch (e) { d.textContent = "LLM 교정 실패: " + e.message; d.className = "m err"; }
+}
+$("#llmGo").onclick = async () => {
+  const text = allText(); if (!text.trim()) { $("#llmOut").textContent = "먼저 인식 결과가 있어야 합니다."; return; }
+  const task = $("#llmTask").value; $("#llmGo").disabled = true; $("#llmOut").textContent = "처리 중…"; $("#llmMeta").textContent = "";
+  try { const j = await llmCall(task, text); $("#llmOut").textContent = j.text;
+    $("#llmMeta").textContent = `${$("#llmTask").selectedOptions[0].textContent} · ${j.model} · LLM 지연 ${fmt(j.latency_ms)} · 입력 ${text.length}자` + (j.usage ? ` · 토큰 ${j.usage.prompt_tokens}+${j.usage.completion_tokens}` : "");
+    LOG.llm.push({time: new Date().toISOString(), task, model: j.model, terms: termsList(), latency_ms: j.latency_ms, input: text, output: j.text}); }
+  catch (e) { $("#llmOut").textContent = "실패: " + e.message; }
+  $("#llmGo").disabled = false;
+};
+loadLlm();
+
+// ---- copy / download / clear
+function allText() { return [...document.querySelectorAll("#transcript .utt:not(.partial)")].map(e => (e.classList.contains("sys") ? "[상대] " : (SRC.sys || LOG.sessions.some(s => s.source === "sys") ? "[나] " : "")) + e.querySelector(".t").textContent).join("\n"); }
+$("#copy").onclick = async () => {
+  const t = allText();
+  try { await navigator.clipboard.writeText(t); } catch (e) { const a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select(); document.execCommand("copy"); a.remove(); }
+  $("#copy").textContent = "복사됨"; setTimeout(() => $("#copy").textContent = "복사", 1200);
+};
+$("#json").onclick = () => {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(LOG, null, 1)], {type: "application/json"}));
+  a.download = "stt-compare-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json"; document.body.appendChild(a); a.click(); a.remove();
+};
+$("#clear").onclick = () => { $("#transcript").innerHTML = ""; for (const S of Object.values(SRC)) { S.curEl = null; S.lags = []; } ["#sLag", "#sFirst", "#sFinal", "#sRtf"].forEach(s => $(s).textContent = "–"); };
+$("#model").onchange = showKind; $("#refresh").onclick = loadModels;
+loadModels();
+</script>
+<script type="module">import { decodeFile } from "/static/wav_in.js?v=20261214a"; window.WAV_IN = {decodeFile};</script>
+</body>
+</html>
