@@ -1,6 +1,8 @@
 """HTTP API of the MVP meeting page: past sessions, export, speaker names, audio, summary, busy status.
 No authentication: every tailnet member sees every session (user decision 2026-12-11)."""
+import asyncio
 import json
+import os
 import re
 import time
 from typing import Awaitable, Callable
@@ -8,6 +10,7 @@ from typing import Awaitable, Callable
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 
+from server.mvp.relabel import MIN_EXAMPLE_MS, MIN_EXAMPLES, ROOT, span_samples
 from server.mvp.store import SessionStore
 from server.mvp.summary import _clock, summarize, transcript_for_llm
 
@@ -15,10 +18,33 @@ BUSY_CONNS = 6            # more open connections than this on one worker model 
 SPEAKER_KEY = re.compile(r"^S[1-9][0-9]{0,2}$")  # S1..S8 per diarizer connection; S9.. after it reconnected
 NOTICE_KEYS = ("kind", "source", "from_ms", "to_ms", "from_unix_ms", "to_unix_ms", "at_ms", "at_unix_ms", "gap_ms")
 
+RELABEL_CMD = [os.path.join(ROOT, "envs", "cohere", "bin", "python"), os.path.join(ROOT, "server", "mvp", "relabel.py")]
+RELABEL_TIMEOUT_S = 900   # CPU: about 2.5 s per minute of meeting (GB10, 2026-12-15)
+
+
+async def run_relabel(spans: list, examples: dict, audio: bytes) -> tuple:
+    """server/mvp/relabel.py as a one-shot process -> ([[speaker, unsure], ...], ms)."""
+    p = await asyncio.create_subprocess_exec(*RELABEL_CMD, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                             stderr=asyncio.subprocess.PIPE)
+    try:
+        head = json.dumps({"spans": spans, "examples": examples}).encode() + b"\n"
+        out, err = await asyncio.wait_for(p.communicate(head + audio), RELABEL_TIMEOUT_S)
+    finally:
+        if p.returncode is None:
+            p.kill()
+            await p.wait()
+    if p.returncode:
+        raise RuntimeError((err.decode(errors="replace").strip().splitlines() or ["no message"])[-1][:300])
+    j = json.loads(out)
+    if len(j["labels"]) != len(spans):
+        raise RuntimeError("wrong number of labels")
+    return j["labels"], j["ms"]
+
 
 def make_router(store: SessionStore, chat: Callable[..., Awaitable[tuple]], llm_enabled: Callable[[], bool],
                 conns: Callable[[], dict]) -> APIRouter:
     r = APIRouter()
+    relabeling = asyncio.Lock()      # one at a time: it uses 8 CPU threads
 
     def load(sid):
         try:
@@ -123,6 +149,66 @@ def make_router(store: SessionStore, chat: Callable[..., Awaitable[tuple]], llm_
             else:
                 names.pop(k, None)
         return store.update_meta(sid, {"speakers": names})
+
+    def mic_utts(sid):
+        return [u for u in store.utterances(sid) if u.get("source") == "mic"]
+
+    @r.put("/api/sessions/{sid}/utterances/{utt_id}/speaker")
+    async def fix_speaker(sid: str, utt_id: str, req: Request):
+        """The user says who spoke one line; {"speaker": null} takes that back."""
+        if load(sid) is None:
+            return nf()
+        body = await req.json()
+        s = body.get("speaker") if isinstance(body, dict) else ""
+        if s is not None and not SPEAKER_KEY.match(str(s)):
+            return JSONResponse({"error": "speaker must be S1..S999 or null"}, 400)
+        if not any(u["utt_id"] == utt_id for u in mic_utts(sid)):
+            return JSONResponse({"error": "no such utterance"}, 404)
+        store.append_event(sid, {"type": "fix", "utt_id": utt_id, "speaker": s})
+        return {"utterances": store.utterances(sid)}
+
+    @r.post("/api/sessions/{sid}/relabel")
+    async def relabel(sid: str):
+        """Label every other line by the voices of the lines the user labeled. Nothing about a voice is stored."""
+        if load(sid) is None:
+            return nf()
+        us = mic_utts(sid)
+        ex = {}
+        for i, u in enumerate(us):
+            if u.get("speaker_by") == "user":
+                ex.setdefault(u["speaker"], [])
+                if u["end_ms"] - u["start_ms"] >= MIN_EXAMPLE_MS:
+                    ex[u["speaker"]].append(i)
+        few = sorted((k for k, v in ex.items() if len(v) < MIN_EXAMPLES), key=lambda k: int(k[1:]))
+        if len(ex) < 2 or few:
+            who = ", ".join(f"화자 {k[1:]}" for k in few)
+            return JSONResponse({"error": f"1초 이상 말한 줄을 사람마다 {MIN_EXAMPLES}개 이상 골라 주세요" +
+                                          (f" (부족: {who})" if few else " (두 사람 이상)")}, 400)
+        if relabeling.locked():
+            return JSONResponse({"error": "다른 회의를 정리하는 중입니다. 잠시 뒤 다시 눌러 주세요"}, 409)
+        async with relabeling:
+            spans = [[u["start_ms"], u["end_ms"]] for u in us]
+            try:
+                pcm = await asyncio.to_thread(store.audio_spans, sid, "mic",
+                                              [(a * 16, span_samples(a, b)) for a, b in spans])
+            except FileNotFoundError:
+                return JSONResponse({"error": "녹음이 없어 정리할 수 없습니다 (저장하지 않았거나 14일이 지나 삭제됨)"}, 409)
+            try:
+                labels, ms = await run_relabel(spans, ex, pcm)
+            except Exception as e:
+                return JSONResponse({"error": repr(e)[:300]}, 502)
+        new = {u["utt_id"]: {"speaker": s, "unsure": bool(q)} for u, (s, q) in zip(us, labels)
+               if u.get("speaker_by") != "user"}
+        store.append_event(sid, {"type": "relabel", "labels": new})
+        return {"utterances": store.utterances(sid), "ms": ms, "unsure": sum(v["unsure"] for v in new.values()),
+                "changed": sum(u["utt_id"] in new and new[u["utt_id"]]["speaker"] != u.get("speaker") for u in us)}
+
+    @r.delete("/api/sessions/{sid}/relabel")
+    def undo_relabel(sid: str):
+        if load(sid) is None:
+            return nf()
+        store.append_event(sid, {"type": "relabel", "labels": None})
+        return {"utterances": store.utterances(sid)}
 
     @r.get("/api/sessions/{sid}/audio/{source}.wav")
     def audio(sid: str, source: str):

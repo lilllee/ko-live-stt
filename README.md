@@ -6,6 +6,7 @@
 
 - **실시간 받아쓰기**: 브라우저 마이크로 듣고 말하는 동안 텍스트를 보여 줍니다.
 - **화자 구분**: 최대 8명까지 나누고, 화자 이름을 바꿀 수 있습니다.
+- **화자 정리**: 회의가 끝난 뒤 사람마다 두 줄 이상 골라 주면 나머지 줄의 화자를 다시 붙입니다. (선택 설치)
 - **파일 전사**: WAV, MP3 등을 올리면 화자와 시작·끝 시각을 함께 표시합니다.
 - **끊김 복구**: 연결이 끊기면 최근 120초를 보관했다가 다시 보냅니다.
 - **요약과 내보내기**: 로컬 LLM으로 요약하고 TXT, MD, JSON으로 저장합니다.
@@ -48,6 +49,18 @@ scripts/setup_envs.sh
 hf download CohereLabs/cohere-transcribe-2.0 --local-dir models/cohere-transcribe-2.0
 hf download nvidia/Nemotron-3-Diarization --local-dir models/nemotron3-diarization
 ```
+
+회의 후 **화자 정리**를 쓰려면 [ReDimNet2](https://github.com/PalabraAI/redimnet2)도 받습니다. 없어도 나머지 기능은 그대로 동작합니다.
+
+```bash
+git clone https://github.com/PalabraAI/redimnet2 third_party/redimnet2
+git -C third_party/redimnet2 checkout c5bbe0b76e37df698c403f8844e41304ceab6307
+mkdir -p models/redimnet2
+curl -L -o "models/redimnet2/b3-vb2+vox2+cnc2_v0-lm.pt" \
+  "https://github.com/PalabraAI/redimnet2/releases/download/v1.0.0/b3-vb2%2Bvox2%2Bcnc2_v0-lm.pt"
+```
+
+ReDimNet2 코드는 MIT 라이선스지만 가중치는 연구용으로 수집된 음성(VoxBlink2, VoxCeleb2, CN-Celeb2)으로 학습됐습니다. 상업적으로 쓰기 전에 사용 조건을 확인하세요.
 
 ### 3. 실행
 
@@ -104,6 +117,7 @@ FLEURS 한국어 226문장을 DGX Spark에서 스트리밍으로 측정했습니
 - 기본 설정에서는 음성을 외부로 보내지 않습니다.
 - 요약, 교정, 모델 융합을 쓰면 전사 텍스트가 `STT_LLM_URL` 서버로 전송됩니다.
 - 회의 녹음은 14일 뒤 자동으로 삭제되고, 전사와 요약은 남습니다.
+- 화자 정리는 장비 안에서 처리합니다. 목소리 특징값은 계산할 때만 쓰고 저장하지 않습니다.
 - 비교 페이지(`/bench`)의 녹음은 `results/recordings`에 저장되며 자동으로 삭제되지 않습니다. 저장은 화면에서 끌 수 있습니다.
 - Deepgram·AssemblyAI 시험 기능은 기본으로 꺼져 있습니다. 켜고 해당 모델을 고르면 음성이 그 회사로 전송됩니다.
 

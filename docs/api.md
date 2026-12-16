@@ -17,6 +17,9 @@
 | GET | `/api/sessions/{id}/export?fmt=txt\|md\|json` | 내보내기 |
 | GET | `/api/sessions/{id}/audio/{source}.wav` | 녹음 |
 | PUT | `/api/sessions/{id}/speakers` | 화자 이름 변경. 예: `{"S1":"진행자"}` |
+| PUT | `/api/sessions/{id}/utterances/{utt_id}/speaker` | 한 줄의 화자를 직접 지정. 예: `{"speaker":"S3"}`, 취소는 `null` |
+| POST | `/api/sessions/{id}/relabel` | 직접 지정한 줄을 예시로 나머지 줄의 화자를 다시 붙임. 사람마다 1초 이상인 줄 2개 필요 |
+| DELETE | `/api/sessions/{id}/relabel` | 자동으로 붙인 화자 되돌리기 |
 | POST | `/api/sessions/{id}/summary` | 요약 생성. LLM이 설정되지 않으면 503 |
 | GET | `/api/mvp/status` | 회의 서비스 상태 |
 

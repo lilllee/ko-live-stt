@@ -2,6 +2,7 @@
 import {SourceStream, InputWatch, CaptureClock} from "./stream.js?v=20261214c";   // bump with mvp.html: imports are cached apart
 import {capture, makeCtx, micConstraints} from "./capture.js?v=20261214c";   // the worklet message shape changed
 import {feedFile} from "./filein.js?v=20261214e";                             // audio file -> stream, flow-controlled
+import {relabelBar} from "./relabel.js?v=20261215a";                          // past meeting: fix speakers
 import {decodeFile} from "../wav_in.js?v=20261214a";                          // audio file -> 16 kHz mono Int16
 
 const $ = (s) => document.querySelector(s);
@@ -45,7 +46,8 @@ function uttEl(u, names, onRename) {
   t.textContent = clockOf(u) + (u.end_ms != null ? "–" + clockOf({start_unix_ms: u.end_unix_ms, start_ms: u.end_ms}) : "");
   const w = document.createElement("button"); w.className = "who";
   const dot = document.createElement("i"); const lab = whoLabel(u, names); dot.style.background = lab.color;
-  w.append(dot, document.createTextNode(lab.text));
+  w.append(dot, document.createTextNode(lab.text + (u.speaker_unsure ? " ?" : "")));
+  if (u.speaker_unsure) w.title = "자동 정리 결과가 확실하지 않습니다";
   if (u.speaker && onRename) w.onclick = () => onRename(u.speaker);
   const x = document.createElement("span"); x.className = "x"; x.textContent = u.text;
   d.append(t, w, x);
@@ -323,6 +325,8 @@ async function showList() {
     a.append(b, p); box.appendChild(a);
   }
 }
+let relabelUi = null;                // the open past meeting's speaker-fixing bar
+function closeRelabel() { if (relabelUi) { relabelUi.close(); relabelUi.box.remove(); relabelUi = null; } }
 async function showDetail(sid) {
   const r = await fetch(`/api/sessions/${sid}`);
   if (!r.ok) { $("#detailTitle").textContent = "회의를 찾을 수 없습니다"; return; }
@@ -333,15 +337,21 @@ async function showDetail(sid) {
   $("#detailSum").textContent = j.summary ? "요약 다시 만들기" : "요약 만들기";
   $("#detailSum").classList.toggle("hidden", !LLM);
   $("#detailSum").onclick = () => makeSummary(sid, $("#detailSummary"), $("#detailSumStatus"));
+  closeRelabel();
+  const bar = relabelUi = relabelBar({sid, names, hasAudio: (j.audio || []).includes("mic"), get: () => j.utterances,
+                                      set: (us) => { j.utterances = us; draw(); }});
+  if (j.utterances.some((u) => u.source === "mic")) $("#detailUtts").before(bar.box);
   const draw = () => {
-    const box = $("#detailUtts"); box.textContent = "";
-    for (const u of j.utterances) box.appendChild(uttEl(u, names, (spk) => rename(sid, spk, names, draw)));
+    const box = $("#detailUtts"), at = box.scrollTop; box.textContent = "";
+    bar.draw();
+    for (const u of j.utterances) box.appendChild(bar.decorate(uttEl(u, names, (spk) => rename(sid, spk, names, draw)), u));
     for (const g of j.gaps || []) {
       const ref = j.utterances.find((u) => u.source === g.source && u.start_unix_ms != null);
       const k = g.from_unix_ms ?? (ref ? ref.start_unix_ms - ref.start_ms + g.from_ms : g.from_ms);
       insertSorted(box, noteEl(`누락 구간 ${Math.round((g.to_ms - g.from_ms) / 1000)}초 (연결이 오래 끊겨 받아 적지 못했습니다)`, k));
     }
     for (const n of j.notices || []) insertSorted(box, noteEl(noticeText(n), n.at_unix_ms ?? n.from_unix_ms ?? n.from_ms ?? 0));
+    box.scrollTop = at;
   };
   draw();
 }
@@ -352,6 +362,7 @@ function route() {
   if (!live) $("#viewSummary").classList.add("hidden");
   $("#viewList").classList.toggle("hidden", h !== "#/sessions");
   $("#viewDetail").classList.toggle("hidden", !h.startsWith("#/s/"));
+  if (!h.startsWith("#/s/")) closeRelabel();
   if (h === "#/sessions") showList();
   if (h.startsWith("#/s/")) showDetail(h.slice(4));
 }

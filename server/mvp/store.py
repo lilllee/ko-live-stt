@@ -6,6 +6,9 @@
                                                          {"type":"revise", utt_id, parts:[final-like dicts]}
                                                          {"type":"speaker", utt_id, speaker, delay_ms}
                                                          {"type":"gap"|"reconnect", ...}
+                                                         {"type":"fix", utt_id, speaker|null}   the user's own label
+                                                         {"type":"relabel", labels:{utt_id:{speaker,unsure}}|null}
+                                                           labels made from the fixes (the last one counts; null = undone)
                                     <source>.raw       s16le 16 kHz mono, written at absolute stream positions
                                     summary.md
 
@@ -142,8 +145,9 @@ class SessionStore:
         self._append(session_id, ev)
 
     def _current(self, session_id: str) -> list:
-        """Finals with revisions and speaker events applied (empty texts included), in file order."""
-        utts, order = {}, []
+        """Finals with revisions and speaker events applied (empty texts included), in file order. A label the user
+        set (speaker_by "user") beats a re-labeled one ("auto", with speaker_unsure), which beats the live one."""
+        utts, order, fixes, auto = {}, [], {}, {}
         for o in self._lines(session_id):
             t = o.get("type")
             if t == "final":
@@ -159,6 +163,15 @@ class SessionStore:
                 order[i:i + 1] = new_ids
             elif t == "speaker" and o.get("utt_id") in utts:
                 utts[o["utt_id"]]["speaker"] = o.get("speaker")
+            elif t == "fix":
+                fixes[o["utt_id"]] = o.get("speaker")
+            elif t == "relabel":
+                auto = o.get("labels") or {}
+        for i, u in utts.items():
+            if fixes.get(i):
+                u.update(speaker=fixes[i], speaker_by="user")
+            elif i in auto:
+                u.update(speaker=auto[i]["speaker"], speaker_by="auto", speaker_unsure=auto[i]["unsure"])
         return [utts[i] for i in order if i in utts]
 
     def finals_since(self, session_id: str, source: str, from_ms: int) -> list:
@@ -196,6 +209,12 @@ class SessionStore:
             os.pwrite(fd, np.asarray(pcm, "<i2").tobytes(), int(offset_samples) * 2)
         finally:
             os.close(fd)
+
+    def audio_spans(self, session_id: str, source: str, spans: list) -> bytes:
+        """[(first sample, n samples)] -> their PCM16 back to back; what lies past the end of the recording is silence."""
+        _check_source(source)
+        with open(os.path.join(self._dir(session_id), f"{source}.raw"), "rb") as f:   # FileNotFoundError: no audio
+            return b"".join(os.pread(f.fileno(), 2 * n, 2 * a).ljust(2 * n, b"\0") for a, n in spans)
 
     def audio_wav(self, session_id: str, source: str) -> bytes:
         _check_source(source)
