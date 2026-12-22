@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>회의 받아쓰기</title>
 <style>
 :root{--bg:#f6f7f9;--panel:#fff;--line:#dfe3e8;--fg:#16191d;--sub:#667085;--acc:#0b6bcb;--ok:#12805c;--warn:#b54708;--bad:#c0362c;--partial:#8a94a6}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1216;--panel:#181c22;--line:#2a313a;--fg:#e8ebef;--sub:#98a2b3;--acc:#5aa9f5;--ok:#4cc38a;--warn:#f0a35e;--bad:#f0776d;--partial:#7d8796}}
@@ -49,10 +48,10 @@ details summary{cursor:pointer;color:var(--sub);font-size:14px}
 <body>
 <main>
   <header>
-    <h1>회의 받아쓰기</h1>
-    <nav class="row"><a href="#/">새 회의</a><a href="#/sessions">지난 회의</a><a href="/bench">벤치</a></nav>
+    <a href="#/sessions">지난 녹음</a>
+    <!-- <nav class="row"><a href="#/">새 회의</a><a href="#/sessions">지난 회의</a><a href="/bench">벤치</a></nav> -->
   </header>
-  <div class="notice">이 페이지의 회의 기록은 사내 tailnet 구성원 모두가 볼 수 있습니다</div>
+  <!-- <div class="notice">이 페이지의 회의 기록은 사내 tailnet 구성원 모두가 볼 수 있습니다</div> -->
 
   <section id="viewLive" class="panel">
     <div class="row" style="justify-content:space-between">
@@ -64,7 +63,9 @@ details summary{cursor:pointer;color:var(--sub);font-size:14px}
       <label class="chk" id="sysRow"><input type="checkbox" id="sysaudio"> 원격 참석자 소리도 받기 (화면 공유에서 '오디오 공유' 체크)</label>
     </div>
     <div class="row">
-      <label class="chk">파일로 테스트 <input type="file" id="wavFile" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.webm" aria-label="음성 파일"></label>
+      <label class="chk">
+        <input type="file" id="wavFile" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.webm" aria-label="음성 파일">
+      </label>
       <span id="fileInfo" class="sub">WAV·MP3 등을 고르면 위에서 선택한 모델로 전사합니다 (브라우저에서 변환, 시각은 파일 기준)</span>
     </div>
     <div class="row"><span id="status" class="sub">대기 중</span><button id="resend" class="hidden">다시 보내기</button><span id="lat" class="sub"></span><span id="busy" class="warn hidden">혼잡: 텍스트가 늦게 나올 수 있습니다</span></div>
