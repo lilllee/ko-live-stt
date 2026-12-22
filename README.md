@@ -147,6 +147,7 @@ node --test tests/js/*.mjs
 - [시스템 현황과 운영 설정](docs/2026-12-14-system-status.md)
 - [클라우드 STT 비교](docs/phase4/2026-12-14-cloud-reference.md)
 - [화자 구분 보정 실험](docs/phase4/2026-12-15-redimnet2-speaker-report.md)
+- [화자 누락 원인 추적](docs/phase4/2026-12-15-followup-trace-report.md)
 - [개발 기록](docs/development-notes.md)
 
 ## 라이선스

@@ -199,6 +199,37 @@ def relabel_uncertain(segs, emb, margin=0.1, min_ms=1000):
     return out, changed
 
 
+def centroid_agreement(segs, emb, leave_one_out=False):
+    """How many embedded segments are nearest to their own label's centroid, whatever the margin (D2 reports only
+    moves past its margin). leave_one_out: the segment itself is not part of its label's centroid; a label with no
+    other embedded segment then has none (no_own_centroid, not counted as agreeing or not)."""
+    idx = [i for i in range(len(segs)) if emb.get(i) is not None]
+    labels = sorted({segs[i]["speaker"] for i in idx})
+    unit = lambda v: v / (np.linalg.norm(v) + 1e-9)
+    nearest_own, other, no_own, gaps = 0, [], 0, []
+    for i in idx:
+        cents = {}
+        for lab in labels:
+            vs = [emb[j] for j in idx if segs[j]["speaker"] == lab and not (leave_one_out and j == i)]
+            if vs:
+                cents[lab] = float(emb[i] @ unit(np.mean(vs, axis=0)))
+        own = cents.pop(segs[i]["speaker"], None)
+        if own is None:
+            no_own += 1
+            continue
+        if not cents:
+            nearest_own += 1
+            continue
+        gaps.append(own - max(cents.values()))
+        if gaps[-1] >= 0:
+            nearest_own += 1
+        else:
+            other.append(i)
+    return {"n": len(idx), "n_labels_with_centroid": len(labels), "nearest_own": nearest_own, "nearest_other": other,
+            "no_own_centroid": no_own, "min_gap": min(gaps) if gaps else None,
+            "p5_gap": float(np.percentile(gaps, 5)) if gaps else None}
+
+
 # ---- model side (torch only inside) -------------------------------------------------------------------------
 def load_model(name, device):
     import torch
@@ -411,7 +442,7 @@ def run_diar(a):
     truth = json.load(open(a.truth))
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = load_model(a.model, device)
-    rows, outputs = [], {}
+    rows, outputs, agreement = [], {}, []
     for item in a.d0:
         name, path = item.split("=", 1)
         d0 = json.load(open(path))
@@ -454,6 +485,13 @@ def run_diar(a):
             for st, en in sw:
                 vs.append(embed_batch(model, [clip(audio, {"start_ms": st, "end_ms": en})], device)[0])
             v = np.mean(vs, axis=0); emb[i] = v / (np.linalg.norm(v) + 1e-9)
+        agree = {"name": name, "n_segments": len(d0), "not_embedded_by_label": {}}
+        for i, s in enumerate(d0):
+            if i not in emb:
+                agree["not_embedded_by_label"][s["speaker"]] = agree["not_embedded_by_label"].get(s["speaker"], 0) + 1
+        for key, loo in (("with_self", False), ("leave_one_out", True)):
+            agree[key] = centroid_agreement(d0, emb, loo)
+        agreement.append(agree)
         for margin in a.margins:
             hyp, changed = relabel_uncertain(d0, emb, margin=margin, min_ms=a.min_ms)
             rows.append(score(f"D2:{name}:m{margin}", truth, hyp, {"n_changed": len(changed), "n_embedded": len(emb)}))
@@ -461,6 +499,7 @@ def run_diar(a):
     keys = sorted({k for r in rows for k in r})
     with open(os.path.join(a.out, "diarization_ab.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=keys); w.writeheader(); w.writerows(rows)
+    json.dump(agreement, open(os.path.join(a.out, "centroid_agreement.json"), "w"), indent=1)
     for k, v in outputs.items():
         json.dump(v, open(os.path.join(a.out, f"{k}.json"), "w"))
 

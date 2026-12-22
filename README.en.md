@@ -149,6 +149,7 @@ The documents below are written in Korean.
 - [System status and operating settings](docs/2026-12-14-system-status.md)
 - [Cloud STT comparison](docs/phase4/2026-12-14-cloud-reference.md)
 - [Speaker correction experiment](docs/phase4/2026-12-15-redimnet2-speaker-report.md)
+- [Tracing missed speech in diarization](docs/phase4/2026-12-15-followup-trace-report.md)
 - [Development notes](docs/development-notes.md)
 
 ## License
